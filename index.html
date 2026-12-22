@@ -493,7 +493,7 @@ function sortTargetsForList(targets) {
 function getMyTargets() { return LS.get('sap_mytargets',[]) }
 function saveMyTargets(arr) { LS.set('sap_mytargets', arr) }
 function getMode() { return LS.get('sap_mode','non-assisted') }
-const HELP_VERSION = '6.2';
+const HELP_VERSION = '6.3';
 const APP_VERSION = '2026-12-22';
 const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6';
 function getClaudeModel() { return LS.get('sap_claude_model', DEFAULT_CLAUDE_MODEL) }
@@ -2505,13 +2505,29 @@ function saveCaptureAdvice(mtId, text) {
 
 // Queries SIMBAD for one catalog ID and returns { ids, names, facts } (throws if the service fails).
 // Used by the Simbad card (fetchSimbad) and, quietly, by the AI Description of an object picked in What's in my Frame?.
+// Our catalog's spelling of an ID is not always SIMBAD's (Sharpless: ours "Sh2-117", SIMBAD "Sh 2-117"), so a few
+// alternative spellings are tried, in order, until one is known to SIMBAD.
+function simbadNameVariants(name) {
+  const v = [name], sh = name.match(/^Sh2?[ -]?(\d+\w*)$/i);
+  if (sh) v.push(`Sh 2-${sh[1]}`, `Sh2-${sh[1]}`, `Sh2 ${sh[1]}`);
+  if (name.includes('-')) v.push(name.replace(/-/g, ' '));
+  return [...new Set(v)];
+}
+// Errors thrown here carry .unavailable = true when SIMBAD itself did not answer (down, blocked, offline).
 async function simbadLookup(name) {
-  const esc = name.replace(/'/g,"''");
-  const tap = q => fetch(`https://simbad.cds.unistra.fr/simbad/sim-tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=json&QUERY=${encodeURIComponent(q)}`).then(r => { if (!r.ok) throw new Error(); return r.json(); });
+  const tap = q => fetch(`https://simbad.cds.unistra.fr/simbad/sim-tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=json&QUERY=${encodeURIComponent(q)}`).then(r => {
+    if (!r.ok) throw Object.assign(new Error(`SIMBAD answered HTTP ${r.status}`), { unavailable: true });
+    return r.json();
+  }, err => { throw Object.assign(new Error('SIMBAD could not be reached'), { unavailable: true }); });
   {
-    const idsRes = await tap(`SELECT ids FROM ident JOIN ids USING(oidref) WHERE id='${esc}'`);
+    let idsRes = null, esc = '';
+    for (const v of simbadNameVariants(name)) {
+      esc = v.replace(/'/g,"''");
+      idsRes = await tap(`SELECT ids FROM ident JOIN ids USING(oidref) WHERE id='${esc}'`);
+      if (idsRes.data?.[0]?.[0]) break;
+    }
     const infoRes = await tap(`SELECT basic.otype_txt, basic.morph_type, allfluxes.V, basic.rvz_radvel, mesDistance.dist, mesDistance.unit FROM ident JOIN basic ON ident.oidref=basic.oid LEFT JOIN allfluxes ON allfluxes.oidref=basic.oid LEFT JOIN mesDistance ON mesDistance.oidref=basic.oid WHERE ident.id='${esc}'`).catch(() => null);
-    const prefixes = ['NGC','IC','M ','Sh2','Ced','vdB','LBN','LDN','Simeis','CTB','Abell','B '];
+    const prefixes = ['NGC','IC','M ','Sh2','Sh 2','Ced','vdB','LBN','LDN','Simeis','CTB','Abell','B '];
     const raw = idsRes.data?.[0]?.[0] || '';
     const allIds = raw.split('|').map(x=>x.trim().replace(/\s+/g,' '));
     const ids = allIds.filter(id=>prefixes.some(p=>id.startsWith(p)));
@@ -2545,8 +2561,9 @@ async function fetchSimbad(t) {
     section.innerHTML = `<div class="card-title">Simbad</div>
       ${facts.length ? `<p style="font-size:13px;margin-bottom:8px">${facts.join(' · ')}</p>` : ''}
       <p style="font-size:13px;color:var(--text-dim)">${ids.length ? ids.join(', ') : 'No catalog IDs found.'}</p>`;
-  } catch {
-    section.innerHTML = `<div class="card-title">Simbad</div><p style="color:var(--text-dim);font-size:13px">Could not fetch Simbad data.</p>`;
+  } catch (err) {
+    const msg = err?.unavailable ? 'The Simbad service is not answering right now (it may be down or unreachable) — try again later. Everything else in the app still works.' : 'Could not read Simbad data for this object.';
+    section.innerHTML = `<div class="card-title">Simbad</div><p style="color:var(--text-dim);font-size:13px">${msg}</p>`;
   }
 }
 
