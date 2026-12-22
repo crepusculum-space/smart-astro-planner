@@ -392,10 +392,65 @@ let sortedMtIds = [];
 function uuid() { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36)+Math.random().toString(36).slice(2) }
 function toast(msg) { const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500) }
 
-const FILTER_COLORS = {'Hα':'#e74c3c','Ha':'#e74c3c',OIII:'#1abc9c',SII:'#e67e22',L:'#cccccc',Lum:'#cccccc',R:'#e74c3c',G:'#2ecc71',B:'#4a9eff',OSC:'#9b59b6'};
-function filterBadges(filters) {
-  return (filters||[]).map(f => `<span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:${FILTER_COLORS[f]||'#3a5a8a'};padding:2px 8px;border-radius:10px;margin:0 4px 4px 0">${f}</span>`).join('');
+const FILTER_COLORS = {'Hα':'#e74c3c','Ha':'#e74c3c',OIII:'#1abc9c',SII:'#e67e22',L:'#cccccc',Lum:'#cccccc',R:'#e74c3c',G:'#2ecc71',B:'#4a9eff',OSC:'#9b59b6','UV/IR':'#95a5a6','LP':'#c9a227'};
+
+// ─── Sensor type and filters for COLOR (one-shot color) cameras ───
+// eq.sensor.type is 'mono' (default, also for equipment saved before this field existed) or 'color'.
+// A color camera has no L/R/G/B filters (the Bayer matrix does that); its filters are picked from this fixed list.
+// `lines` = the emission lines the filter passes ([] = broadband). The badge color is derived from those lines
+// (a gradient of the line colors), so a dual/tri-band stays consistent with the single-line colors.
+const COLOR_FILTERS = {
+  'UV/IR':           { lines: [],                   desc: 'UV/IR cut only (no filter) — broadband color' },
+  'LP':              { lines: [],                   desc: 'Light-pollution filter — broadband color' },
+  'Dual Hα/OIII':    { lines: ['Ha','OIII'],        desc: 'Dual-band: passes Hα and OIII' },
+  'Dual Hα/SII':     { lines: ['Ha','SII'],         desc: 'Dual-band: passes Hα and SII' },
+  'Tri Hα/OIII/SII': { lines: ['Ha','OIII','SII'],  desc: 'Tri-band: passes Hα, OIII and SII' }
+};
+const LINE_KEY_COLORS = { Ha: '#e74c3c', OIII: '#1abc9c', SII: '#e67e22' };
+function isColorEq(eq) { return eq?.sensor?.type === 'color'; }
+// Emission lines (keys Ha / OIII / SII) a filter passes; [] for broadband filters.
+function filterLines(f) {
+  if (COLOR_FILTERS[f]) return COLOR_FILTERS[f].lines;
+  if (f === 'Hα' || f === 'Ha') return ['Ha'];
+  if (f === 'OIII' || f === 'SII') return [f];
+  return [];
 }
+function filterBg(f) {
+  const ls = COLOR_FILTERS[f] ? COLOR_FILTERS[f].lines : [];
+  return ls.length > 1 ? `linear-gradient(90deg,${ls.map(l => LINE_KEY_COLORS[l]).join(',')})` : (FILTER_COLORS[f] || '#3a5a8a');
+}
+function filterBadges(filters) {
+  return (filters||[]).map(f => `<span title="${COLOR_FILTERS[f]?.desc || ''}" style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:${filterBg(f)};padding:2px 8px;border-radius:10px;margin:0 4px 4px 0">${f}</span>`).join('');
+}
+// Narrowband lines a target type calls for (from its usual filters).
+function targetLines(t) {
+  return [...new Set((t.filters || []).flatMap(f => filterLines(f)))];
+}
+// How a color camera's filters fit a target: `useful` pass one of the lines the target needs (or, for a broadband
+// target, are the broadband ones); `secondary` = broadband filters on a narrowband target (stars / color);
+// `unused` = narrowband filters on a broadband target; `uncovered` = wanted lines no filter passes.
+function colorFilterPlan(t, eq) {
+  const want = targetLines(t), useful = [], secondary = [], unused = [];
+  (eq.filters || []).forEach(f => {
+    const ls = filterLines(f);
+    if (want.length) { (ls.some(l => want.includes(l)) ? useful : ls.length ? unused : secondary).push(f); }
+    else (ls.length ? unused : useful).push(f);
+  });
+  const covered = new Set(useful.flatMap(filterLines));
+  return { want, useful, secondary, unused, uncovered: want.filter(l => !covered.has(l)) };
+}
+function eqSignature(eq) { return eq ? `${eq.id}|${isColorEq(eq) ? 'color' : 'mono'}|${(eq.filters || []).join(',')}` : ''; }
+// Equipment lines shared by the AI prompts (AI Description and Capture Advice).
+function equipmentPromptLines(eq) {
+  if (!eq) return [];
+  const color = isColorEq(eq);
+  const fl = (eq.filters || []).map(f => COLOR_FILTERS[f] ? `${f} (${COLOR_FILTERS[f].desc})` : f);
+  return [
+    `Camera sensor: ${color ? 'COLOR (one-shot color / OSC, Bayer matrix — no separate L/R/G/B filters)' : 'MONO (separate filters, one channel at a time)'}`,
+    fl.length ? `Filters available on this equipment: ${fl.join(', ')}` : null
+  ].filter(Boolean);
+}
+const COLOR_SENSOR_RULES = 'The camera is a one-shot color sensor: never suggest L, R, G or B filters, and never suggest true SHO from separate filters. Only recommend filters from the list given. Hα (656 nm) and SII (672 nm) fall on the same red pixels of the Bayer matrix, so they cannot be separated: a dual or tri-band filter gives an HOO-like image (Hα in red, OIII in green/blue), not SHO. A dual/tri-band filter is pointless on broadband targets (galaxies, star clusters, reflection nebulae): say so and recommend the UV/IR cut or light-pollution filter instead.';
 function bortleColor(b) { return b<=3?'#2ecc71':b<=5?'#f1c40f':b<=7?'#e67e22':'#e74c3c' }
 
 const TIMEZONE_FALLBACK = ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Phoenix','America/Anchorage','Pacific/Honolulu','Europe/London','Europe/Paris','Europe/Berlin','Australia/Sydney','Asia/Tokyo'];
@@ -438,8 +493,8 @@ function sortTargetsForList(targets) {
 function getMyTargets() { return LS.get('sap_mytargets',[]) }
 function saveMyTargets(arr) { LS.set('sap_mytargets', arr) }
 function getMode() { return LS.get('sap_mode','non-assisted') }
-const HELP_VERSION = '5.8';
-const APP_VERSION = '2026-10-12';
+const HELP_VERSION = '5.9';
+const APP_VERSION = '2026-12-22';
 const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6';
 function getClaudeModel() { return LS.get('sap_claude_model', DEFAULT_CLAUDE_MODEL) }
 function getPrefs() { return LS.get('sap_preferences',{listSize:15}) }
@@ -510,7 +565,11 @@ function normalizeVis(v) {
   return '—';
 }
 
-function moonSensitivity(t) {
+function moonSensitivity(t, eq) {
+  if (isColorEq(eq)) {
+    const plan = colorFilterPlan(t, eq);
+    return plan.want.length && plan.useful.length ? 'none' : 'full';
+  }
   const nb = ['Hα','Ha','OIII','SII'];
   const bb = ['L','R','G','B'];
   const filters = (t.filters||[]);
@@ -1058,8 +1117,6 @@ function openTargetDetail(tid, mtId) {
   }
 
   // Best season + Filters side by side
-  const mSens = moonSensitivity(t);
-  const mLabel = {none:'Insensitive — narrowband only, shoot any moon phase',half:'Partial — mixed filters, prefer darker skies for broadband channels',full:'Sensitive — broadband, prioritize new moon'}[mSens];
   html += `<div style="display:flex;gap:12px;flex-wrap:wrap">`;
   if (loc && t.ra != null && t.dec != null) {
     html += `<div class="card" id="best-season-card" style="flex:3;min-width:250px">
@@ -1071,8 +1128,7 @@ function openTargetDetail(tid, mtId) {
     </div>`;
   }
   const relatedIds = SAP_CATALOG ? (SAP_CATALOG.find(o=>o.id===t.catalog)?.related||[]) : [];
-  html += `<div class="card" style="flex:2;min-width:180px"><div class="card-title" style="margin-bottom:8px">Filters</div><div>${filterBadges(t.filters)}</div>
-    <p style="font-size:13px;margin-top:8px">${moonIcon(mSens,16)} ${mLabel}</p>
+  html += `<div class="card" style="flex:2;min-width:180px"><div class="card-title" style="margin-bottom:8px">Filters</div><div id="filters-card-body">${filtersCardBody(t, eq)}</div>
     ${relatedIds.length?`<div class="card-title" style="margin:14px 0 6px">Related Objects</div><p style="font-size:13px">${relatedIds.join(', ')}</p>`:''}
   </div>
   </div>`;
@@ -1110,6 +1166,29 @@ function openTargetDetail(tid, mtId) {
 
 // Re-run Altitude Profile + Best Season against the CURRENT framing center (window._sky.ra/dec),
 // not the catalog position — a dragged/reframed target can genuinely be a different point in the sky.
+// Body of the Filters card next to Best Season. Mono (or no equipment): the usual filters for the target type.
+// Color camera: which of the equipment's filters actually suit this target, and what none of them covers.
+function filtersCardBody(t, eq) {
+  const mSens = moonSensitivity(t, eq);
+  const mLabel = {none:'Insensitive — narrowband only, shoot any moon phase',half:'Partial — mixed filters, prefer darker skies for broadband channels',full:'Sensitive — broadband, prioritize new moon'}[mSens];
+  const moon = `<p style="font-size:13px;margin-top:8px">${moonIcon(mSens,16)} ${mLabel}</p>`;
+  if (!isColorEq(eq)) return `<div>${filterBadges(t.filters)}</div>${moon}`;
+  const plan = colorFilterPlan(t, eq), dim = 'font-size:12px;color:var(--text-dim);margin-top:6px';
+  const names = plan.uncovered.map(l => LINE_LABELS[l]).join(', ');
+  const useful = plan.useful.map(f => filterLines(f)).flat();
+  let h = `<p style="${dim};margin:0 0 6px">Color camera · ${(eq.name||'').replace(/</g,'&lt;')}</p>`;
+  h += plan.useful.length ? `<div>${filterBadges(plan.useful)}</div>` : `<p style="font-size:13px">None of this equipment's filters suits this target.</p>`;
+  if (plan.want.length && plan.secondary.length) h += `<p style="${dim}">Broadband, for star color: ${plan.secondary.join(', ')}</p>`;
+  if (plan.unused.length) h += `<p style="${dim}">Not useful for this target: ${plan.unused.join(', ')}${plan.want.length ? '' : ' (narrowband filters do little on broadband targets)'}</p>`;
+  if (plan.want.length && plan.uncovered.length) h += `<p style="${dim}">${names} ${plan.uncovered.length > 1 ? 'are' : 'is'} not passed by any of your filters.</p>`;
+  if (useful.includes('Ha') && useful.includes('SII')) h += `<p style="${dim}">Hα and SII share the red pixels of a color sensor, so they can't be separated.</p>`;
+  return h + moon;
+}
+function refreshFiltersCard() {
+  const el = document.getElementById('filters-card-body'), S = window._sky;
+  if (el && S?.t) el.innerHTML = filtersCardBody(S.t, window._detailEq);
+}
+
 function recalcSkyDependent() {
   const S = window._sky, loc = window._detailLoc;
   if (!S || !loc) return;
@@ -1124,6 +1203,14 @@ function recalcSkyDependent() {
 const MOON_BROADBAND = ['L','Lum','R','G','B'];
 function moonThresholdFor(filter, th) {
   if (!th) return null;
+  if (COLOR_FILTERS[filter]) {
+    // Color-camera filters: broadband ones use the Broadband value; a dual/tri-band passes several lines at once,
+    // so it needs the Moon at least as far as its most demanding line (blank lines are ignored).
+    const ls = COLOR_FILTERS[filter].lines;
+    if (!ls.length) return th.broadband ?? null;
+    const vs = ls.map(l => th[l]).filter(v => v != null);
+    return vs.length ? Math.max(...vs) : null;
+  }
   const v = (filter === 'Hα' || filter === 'Ha') ? th.Ha : filter === 'OIII' ? th.OIII : filter === 'SII' ? th.SII : MOON_BROADBAND.includes(filter) ? th.broadband : null;
   return v ?? null;
 }
@@ -1305,7 +1392,7 @@ function updateAltChart(ra, dec, lat, lon, startDate, weekIdx, minAlt, dayIdx) {
       const dists = nightPts.map(p => p.moonDistRaw), lo = Math.round(Math.min(...dists)), hi = Math.round(Math.max(...dists));
       const base = 'display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:2px 9px;border-radius:10px;margin:0 6px 6px 0;';
       const chip = it => {
-        const col = FILTER_COLORS[it.filter] || '#3a5a8a';
+        const col = filterBg(it.filter);
         if (it.state === 'full') return `<span style="${base}color:#fff;background:${col}" title="Usable all night (Moon at least ${it.threshold}° away)">${it.filter}</span>`;
         if (it.state === 'partial') return `<span style="${base}color:#fff;background:${col};opacity:.6;border:1px dashed #fff" title="Usable for part of the night only (Moon at least ${it.threshold}° away)">${it.filter} ◐</span>`;
         return `<span style="${base}color:#777;background:#2a2a3a" title="Moon too close all night (needs at least ${it.threshold}°)">${it.filter}</span>`;
@@ -1815,10 +1902,14 @@ function resetSkyCenter() {
 function setSkyEquipment(id) {
   const S = window._sky, eq = getEquipment().find(e => e.id === id);
   if (!S || !eq) return;
+  window._detailEq = eq; // also read by the Altitude Profile badges, the AI prompts and "+ Add to My Targets"
   S.fov = calcFOV(eq);
   S.wdeg = skyViewDeg(S.t, S.fov);
   drawSkyOverlay();
   updateSkyInfo();
+  refreshFiltersCard();
+  renderLinesBox();
+  if (document.getElementById('ai-body')) renderAiDescription(S.t);
   loadSkyFrameImage();
 }
 
@@ -1880,17 +1971,34 @@ function frameMask(W, H, wdeg, fov, angleDeg) {
   return m;
 }
 
-function recommendPalette(vals) {
+function recommendPalette(vals, eq) {
   const mean = b => Math.max(0, vals[b].mean);
   const mx = Math.max(mean('Ha'), mean('OIII'), mean('SII'));
   const peak = Math.max(vals.Ha.p98 ?? 0, vals.OIII.p98 ?? 0, vals.SII.p98 ?? 0);
-  if (mx < LINE_MIN_R && peak < LINE_PEAK_MIN_R) return { tiers: { Ha: 'none', OIII: 'none', SII: 'none' }, text: 'Very faint or no narrowband emission in this frame. Broadband (LRGB) is the better choice; narrowband would need very long integrations.' };
+  if (mx < LINE_MIN_R && peak < LINE_PEAK_MIN_R) return { tiers: { Ha: 'none', OIII: 'none', SII: 'none' }, text: 'Very faint or no narrowband emission in this frame. ' + (isColorEq(eq) ? 'Broadband color (UV/IR cut or light-pollution filter) is the better choice; a dual/tri-band filter would need very long integrations.' : 'Broadband (LRGB) is the better choice; narrowband would need very long integrations.') };
   const tiers = {};
   ['Ha', 'OIII', 'SII'].forEach(b => { const m = mean(b); tiers[b] = m < 0.5 ? 'none' : m >= LINE_STRONG * mx ? 'strong' : m >= LINE_WEAK * mx ? 'weak' : 'none'; });
   const present = ['Ha', 'OIII', 'SII'].filter(b => tiers[b] !== 'none');
   const weak = present.filter(b => tiers[b] === 'weak').map(b => LINE_LABELS[b]);
   const absent = ['Ha', 'OIII', 'SII'].filter(b => tiers[b] === 'none').map(b => LINE_LABELS[b]);
   let text;
+  if (isColorEq(eq)) {
+    // One-shot color: no separate filters per line. Hα and SII share the red pixels, so true SHO is impossible.
+    const nbF = (eq.filters || []).filter(f => filterLines(f).length);
+    const best = nbF.map(f => ({ f, cov: filterLines(f).filter(l => present.includes(l)) })).filter(x => x.cov.length)
+      .sort((a, b) => b.cov.length - a.cov.length || filterLines(a.f).length - filterLines(b.f).length)[0];
+    const lab = a => a.map(b => LINE_LABELS[b]).join(' + ');
+    if (!nbF.length) text = `This color camera has no narrowband filter configured; the signal present (${lab(present)}) needs a dual or tri-band filter.`;
+    else if (!best) text = `The lines present (${lab(present)}) are not passed by any of your filters (${nbF.join(', ')}).`;
+    else {
+      const miss = present.filter(b => !best.cov.includes(b));
+      text = `Use ${best.f}: it passes ${lab(best.cov)}${miss.length ? `, but not ${lab(miss)}` : ''}.`;
+      if (best.cov.includes('Ha') && best.cov.includes('SII')) text += ' Hα and SII land on the same red pixels of a color sensor and cannot be separated, so expect an HOO-style image, not true SHO.';
+      else if (best.cov.includes('Ha') && best.cov.includes('OIII')) text += ' Expect an HOO-style image (Hα in red, OIII in green and blue).';
+    }
+    if (weak.length) text += ` ${weak.join(', ')} ${weak.length > 1 ? 'are' : 'is'} weak, expect long integration.`;
+    return { tiers, text };
+  }
   if (present.length === 3) text = 'SHO (Hα, OIII, SII) — all three lines carry signal.';
   else if (present.length === 2) {
     const names = present.map(b => LINE_LABELS[b]);
@@ -1959,11 +2067,11 @@ function renderLinesBox() {
   const a = getLineAnalyses()[S.linesKey];
   const head = '<div class="card-title" style="margin:0 0 8px">Emission Lines in Frame</div>';
   if (!a) {
-    box.innerHTML = `${head}<p style="font-size:12px;color:var(--text-dim);margin-bottom:8px">Measure how much Hα, OIII and SII signal is inside your current frame, to choose between LRGB, HOO or SHO. Uses the Northern Sky Narrowband Survey.</p><button class="btn-primary btn-sm" onclick="analyzeFraming()">Analyze framing</button>`;
+    box.innerHTML = `${head}<p style="font-size:12px;color:var(--text-dim);margin-bottom:8px">Measure how much Hα, OIII and SII signal is inside your current frame, to choose between ${isColorEq(window._detailEq) ? 'broadband color and your dual/tri-band filters' : 'LRGB, HOO or SHO'}. Uses the Northern Sky Narrowband Survey.</p><button class="btn-primary btn-sm" onclick="analyzeFraming()">Analyze framing</button>`;
     return;
   }
   const same = Math.abs(a.ra - S.ra) < 1e-5 && Math.abs(a.dec - S.dec) < 1e-5 && Math.abs(a.angle - S.angle) < 0.5 && Math.abs(a.fw - S.fov.w) < 1e-3 && Math.abs(a.fh - S.fov.h) < 1e-3;
-  const rec = recommendPalette(a.vals);
+  const rec = recommendPalette(a.vals, window._detailEq);
   const mx = Math.max(1, ...['Ha', 'OIII', 'SII'].map(b => Math.max(0, a.vals[b].mean)));
   const bars = ['Ha', 'OIII', 'SII'].map(b => {
     const m = Math.max(0, a.vals[b].mean), pct = Math.round(m / mx * 100), t = rec.tiers[b];
@@ -1975,10 +2083,10 @@ function renderLinesBox() {
     <button class="btn-sm btn-secondary" style="margin-top:6px" onclick="analyzeFraming()">${same ? '↻ Analyze again' : 'Analyze this framing'}</button>`;
 }
 
-function linesPromptText(catalogId) {
+function linesPromptText(catalogId, eq) {
   const a = getLineAnalyses()[catalogId];
   if (!a) return null;
-  const v = a.vals, rec = recommendPalette(v);
+  const v = a.vals, rec = recommendPalette(v, eq);
   const f = b => Math.max(0, v[b].mean).toFixed(v[b].mean >= 100 ? 0 : 1);
   return `Measured narrowband emission inside the planned frame (Northern Sky Narrowband Survey, mean Rayleighs): Hα ${f('Ha')}, OIII ${f('OIII')}, SII ${f('SII')}. Assessment: ${rec.text}`;
 }
@@ -2186,8 +2294,15 @@ function renderAiDescription(t) {
   const saved = getAiDescriptions()[t.catalog || t.name];
   const esc = x => x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   if (saved) {
+    // The imaging tips depend on the equipment: say so when it is not the one in use now.
+    const eqCur = window._detailEq || getListEquipment();
+    let eqNote = '';
+    if (eqCur && (!saved.eq_sig || saved.eq_sig !== eqSignature(eqCur))) {
+      eqNote = `<p style="font-size:12px;color:var(--mgn);margin-bottom:8px">⚠ ${saved.eq_sig ? `The imaging tips were written for another equipment setup than ${esc(eqCur.name)} (${isColorEq(eqCur) ? 'color camera' : 'mono camera'}).` : `These tips were written without knowing your equipment (${esc(eqCur.name)}).`} Regenerate to adapt them.</p>`;
+    }
     body.innerHTML = `<div style="font-size:13px;line-height:1.55">${esc(saved.text).split(/\n{2,}/).map(par=>`<p style="margin-bottom:8px">${par.replace(/\n/g,'<br>')}</p>`).join('')}</div>
-      <p style="font-size:11px;color:var(--text-dim);margin-bottom:8px">Generated by Claude on ${new Date(saved.date).toLocaleDateString()} — AI can be wrong, verify before relying on it.</p>
+      <p style="font-size:11px;color:var(--text-dim);margin-bottom:8px">Generated by Claude on ${new Date(saved.date).toLocaleDateString()}${saved.eq_name ? ` for ${esc(saved.eq_name)} (${saved.sensor === 'color' ? 'color camera' : 'mono camera'})` : ''} — AI can be wrong, verify before relying on it.</p>
+      ${eqNote}
       <button class="btn-sm btn-secondary" onclick="askClaudeAboutTarget()">↻ Regenerate</button>`;
   } else {
     body.innerHTML = `<p style="font-size:13px;color:var(--text-dim);margin-bottom:10px">Get a short description with the common name and imaging tips. Uses your Claude API key (a few cents at most).</p>
@@ -2213,9 +2328,10 @@ function buildTargetInfoPrompt(t) {
     sim?.names?.length ? `SIMBAD common name(s): ${sim.names.join(', ')}` : null,
     sim?.ids?.length ? `SIMBAD cross-identifications: ${sim.ids.join(', ')}` : null,
     sim?.facts?.filter(f => !f.startsWith('Name:')).length ? `SIMBAD data: ${sim.facts.filter(f => !f.startsWith('Name:')).join('; ')}` : null,
-    linesPromptText(linesKey) ? linesPromptText(linesKey) : null,
+    linesPromptText(linesKey, eq) ? linesPromptText(linesKey, eq) : null,
     fov ? `Imager's field of view: ${fov.w.toFixed(2)}° × ${fov.h.toFixed(2)}° (${eq.name})` : null,
-    t.filters?.length ? `Usual filters for this type: ${t.filters.join(', ')}` : null
+    t.filters?.length ? `Usual filters for this type: ${t.filters.join(', ')}` : null,
+    ...equipmentPromptLines(eq)
   ].filter(Boolean).join('\n');
   return `You are an astronomy reference assistant helping an astrophotographer plan a deep-sky target. Write a short, factual description of the object below.
 
@@ -2225,8 +2341,8 @@ Rules:
 - Plain text, no markdown, no headings, about 120 words maximum, in 2 short paragraphs.
 - First line: "Common name: <name>" if the object has a widely used common name, otherwise "Common name: none widely used". Base this on the identifiers and SIMBAD data above. Catalog entries such as LBN, Sh2 or RCW often overlap objects also listed as NGC or IC, so if the cross-identifications point to a well-known named object, say so.
 - Paragraph 1: what the object is, its constellation, approximate distance if you know it, and what makes it interesting.
-- Paragraph 2: practical imaging advice for an astrophotographer: which filters work best, how big it appears compared with the field of view given (if any), and any difficulty (faint, low surface brightness, bright core, etc.).
-- Only state what you are reasonably sure of. If you are unsure about the identity or any detail, say so plainly instead of guessing. Never invent a common name, distance or magnitude.`;
+- Paragraph 2: practical imaging advice for an astrophotographer: which filters work best (if the imager's filters are listed above, recommend among those and say if none suits the target), how big it appears compared with the field of view given (if any), and any difficulty (faint, low surface brightness, bright core, etc.).
+- Only state what you are reasonably sure of. If you are unsure about the identity or any detail, say so plainly instead of guessing. Never invent a common name, distance or magnitude.${isColorEq(eq) ? '\n- ' + COLOR_SENSOR_RULES : ''}`;
 }
 
 async function askClaudeAboutTarget() {
@@ -2236,7 +2352,8 @@ async function askClaudeAboutTarget() {
   try {
     const text = (await callClaudeAPI(buildTargetInfoPrompt(t), 1024)).trim();
     const all = getAiDescriptions();
-    all[t.catalog || t.name] = { text, date: new Date().toISOString() };
+    const eqNow = window._detailEq || getListEquipment();
+    all[t.catalog || t.name] = { text, date: new Date().toISOString(), eq_id: eqNow?.id || null, eq_name: eqNow?.name || null, eq_sig: eqSignature(eqNow), sensor: eqNow ? (isColorEq(eqNow) ? 'color' : 'mono') : null };
     LS.set('sap_ai_desc', all);
     renderAiDescription(t);
     body.insertAdjacentHTML('beforeend', usageLine());
@@ -2250,7 +2367,7 @@ function buildCaptureAdvicePrompt(mt, eq) {
   const cat = SAP_CATALOG?.find(o => o.id === mt.catalog);
   const fov = calcFOV(eq);
   const sim = window._simbad && window._simbad.catalog === mt.catalog ? window._simbad : null;
-  const ln = linesPromptText('mt:' + mt.id);
+  const ln = linesPromptText('mt:' + mt.id, eq);
   const loc = window._detailLoc;
   const lines = [
     `Catalog ID: ${mt.catalog}`,
@@ -2261,7 +2378,7 @@ function buildCaptureAdvicePrompt(mt, eq) {
     `Telescope: ${eq.telescope.name} (${eq.telescope.focal_length}mm f/${eq.telescope.fratio})`,
     `Camera: ${eq.sensor.name} (${eq.sensor.width_mm}×${eq.sensor.height_mm}mm)`,
     `Field of view: ${fov.w.toFixed(2)}° × ${fov.h.toFixed(2)}°`,
-    `Filters available on this equipment: ${eq.filters.join(', ')}`,
+    ...equipmentPromptLines(eq),
     loc ? `Imaging site sky darkness: Bortle ${loc.bortle} (${loc.name})` : null,
     mt.size_arcmin ? `Catalog angular size: ${Math.round(mt.size_arcmin)}'` : null,
     sim?.facts?.length ? `SIMBAD data: ${sim.facts.join('; ')}` : null,
@@ -2273,7 +2390,7 @@ ${lines}
 
 Rules:
 - Plain text or light markdown (headings with ##, short lists, at most one small table), no more than ~200 words.
-- Recommend a filter/palette strategy (e.g. LRGB, HOO, SHO, single narrowband) and justify it from the measured or usual filters above.
+- Recommend a filter/palette strategy (e.g. LRGB, HOO, SHO, single narrowband) and justify it from the measured or usual filters above.${isColorEq(eq) ? '\n- ' + COLOR_SENSOR_RULES + ' Give the integration split between the available filters (e.g. dual-band for the nebulosity, UV/IR cut or light-pollution filter for star color).' : ''}
 - If narrowband measurements are given, use them to prioritize filters and explicitly call out any filter that is negligible and can be skipped.
 - Factor in the Bortle class: warn if a broadband/low-surface-brightness target will be difficult from this sky darkness, and favor narrowband over broadband in the recommendation when the Bortle class is high (skip this if no Bortle value was given).
 - Give a relative integration split across filters (percentages or ratios), not absolute hours, since no total time was provided.
@@ -3299,6 +3416,7 @@ function renderEquipment() {
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
         <span class="stat-chip">FOV ${fov.w.toFixed(2)}° × ${fov.h.toFixed(2)}°</span>
         <span class="stat-chip">${fov.ps}″/px</span>
+        <span class="stat-chip">${isColorEq(eq) ? 'Color camera' : 'Mono camera'}</span>
       </div>
       <p style="font-size:13px;color:var(--text-dim)">🔭 ${eq.telescope.name} · 📷 ${eq.sensor.name}</p>
       <div style="margin-top:8px">${filterBadges(eq.filters)}</div>
@@ -3337,6 +3455,9 @@ function openEquipmentForm(editId) {
 
   <div class="form-section"><h3>📷 Camera / Sensor</h3>
   <div class="form-group"><label>Camera Name</label><input id="eq-sname" value="${eq?.sensor.name||''}" placeholder="e.g. Camera model"></div>
+  <div class="form-group"><label>Sensor Type</label><select id="eq-stype" onchange="onSensorTypeChange()">
+    <option value="mono" ${isColorEq(eq)?'':'selected'}>Mono (separate filters)</option>
+    <option value="color" ${isColorEq(eq)?'selected':''}>Color (one-shot color / OSC)</option></select></div>
   ${hasKey?`<div class="form-group"><label>Sensor Model (AI lookup)</label><div class="form-row"><input id="eq-sensor-query" placeholder="e.g. sensor model or chip"><button class="btn-sm btn-secondary" onclick="fetchSensorSpecs()" style="flex:0 0 auto">Fetch specs</button></div></div>`:''}
   <div class="form-row">
     <div class="form-group"><label>Sensor Width (mm)</label><input type="number" step="0.01" id="eq-sw" value="${eq?.sensor.width_mm||''}"></div>
@@ -3366,10 +3487,18 @@ function openEquipmentForm(editId) {
   </div></div>
 
   <div class="form-section"><h3>🌈 Filters</h3>
-  <div class="form-group"><label>Filters (comma-separated)</label><input id="eq-filters" value="${eq?.filters?.join(', ')||'L, R, G, B, Hα, OIII, SII'}" placeholder="L, R, G, B, Hα, OIII, SII"></div>
-  <div id="eq-filters-preview" style="margin-top:4px">${filterBadges((eq?.filters||'L, R, G, B, Hα, OIII, SII'.split(', ')))}</div></div>
+  <div id="eq-filters-mono">
+  <div class="form-group"><label>Filters (comma-separated)</label><input id="eq-filters" value="${(eq && !isColorEq(eq) && eq.filters?.join(', ')) || 'L, R, G, B, Hα, OIII, SII'}" placeholder="L, R, G, B, Hα, OIII, SII"></div>
+  <div id="eq-filters-preview" style="margin-top:4px">${filterBadges((eq && !isColorEq(eq) && eq.filters) || 'L, R, G, B, Hα, OIII, SII'.split(', '))}</div></div>
+  <div id="eq-filters-color" style="display:none">
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:6px">A color camera has no L/R/G/B filters. Tick the filters you own.</p>
+    ${Object.entries(COLOR_FILTERS).map(([name, info]) => `<label style="display:flex;align-items:center;gap:10px;margin:8px 0;font-size:13px;color:var(--text)">
+      <input type="checkbox" class="eq-cf" value="${name}" ${isColorEq(eq) && eq.filters?.includes(name) ? 'checked' : ''} style="width:20px;height:20px;padding:0;flex:0 0 auto">
+      ${filterBadges([name])}<span style="color:var(--text-dim);font-size:12px">${info.desc}</span></label>`).join('')}
+  </div></div>
 
   <button class="btn-primary" style="width:100%;margin-top:20px;padding:14px" onclick="saveEquipment('${editId||''}')">Save</button>`;
+  onSensorTypeChange(true);
   document.getElementById('eq-filters').addEventListener('input', e => {
     document.getElementById('eq-filters-preview').innerHTML = filterBadges(e.target.value.split(',').map(f=>f.trim()).filter(Boolean));
   });
@@ -3411,6 +3540,15 @@ async function fetchTelescopeSpecs() {
   } catch(e) { toast('Failed to fetch specs') }
 }
 
+// Show the filter entry that matches the sensor type (free text for mono, a fixed list for color).
+function onSensorTypeChange(initial) {
+  const color = document.getElementById('eq-stype').value === 'color';
+  document.getElementById('eq-filters-mono').style.display = color ? 'none' : '';
+  document.getElementById('eq-filters-color').style.display = color ? '' : 'none';
+  const boxes = [...document.querySelectorAll('.eq-cf')];
+  if (color && !initial && !boxes.some(b => b.checked)) boxes.find(b => b.value === 'UV/IR').checked = true;
+}
+
 function saveEquipment(editId) {
   const name = document.getElementById('eq-name').value.trim();
   if (!name) { toast('Name is required'); return; }
@@ -3430,11 +3568,14 @@ function saveEquipment(editId) {
       height_mm:parseFloat(document.getElementById('eq-sh').value)||0,
       pixel_size_um:parseFloat(document.getElementById('eq-px').value)||0,
       resolution_x:parseInt(document.getElementById('eq-rx').value)||0,
-      resolution_y:parseInt(document.getElementById('eq-ry').value)||0
+      resolution_y:parseInt(document.getElementById('eq-ry').value)||0,
+      type: document.getElementById('eq-stype').value === 'color' ? 'color' : 'mono'
     },
     mount: { name:document.getElementById('eq-mount').value.trim() },
     controller: { name:document.getElementById('eq-ctrl').value.trim() },
-    filters: document.getElementById('eq-filters').value.split(',').map(f=>f.trim()).filter(Boolean),
+    filters: document.getElementById('eq-stype').value === 'color'
+      ? [...document.querySelectorAll('.eq-cf')].filter(b => b.checked).map(b => b.value)
+      : document.getElementById('eq-filters').value.split(',').map(f=>f.trim()).filter(Boolean),
     updated_at: new Date().toISOString()
   };
 
@@ -3910,7 +4051,7 @@ function renderSettings() {
         <div style="flex:1;min-width:70px"><label style="font-size:11px;color:var(--text-dim)">SII</label><input type="number" min="0" max="180" id="set-moon-sii" value="${prefs.moonThresholds?.SII ?? ''}"></div>
         <div style="flex:1;min-width:70px"><label style="font-size:11px;color:var(--text-dim)">Broadband</label><input type="number" min="0" max="180" id="set-moon-broadband" value="${prefs.moonThresholds?.broadband ?? ''}"></div>
       </div>
-      <p style="font-size:12px;color:var(--text-dim);margin-top:6px">Minimum Moon angular distance you're comfortable shooting each filter at. The Altitude Profile shows one badge per filter of the target's equipment: full color when the Moon stays at least that far all night, dashed when only part of the night, grey when too close. A filter left blank is simply not shown there; all blank (default) hides the badges.</p>
+      <p style="font-size:12px;color:var(--text-dim);margin-top:6px">Minimum Moon angular distance you're comfortable shooting each filter at. The Altitude Profile shows one badge per filter of the target's equipment: full color when the Moon stays at least that far all night, dashed when only part of the night, grey when too close. A dual or tri-band filter (color cameras) uses the strictest value of the lines it passes; UV/IR cut and light-pollution filters use Broadband. A filter left blank is simply not shown there; all blank (default) hides the badges.</p>
     </div>
     <button class="btn-primary btn-sm" onclick="savePrefs()">Save Preferences</button>
   </div>

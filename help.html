@@ -157,6 +157,7 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
 
 <h3>2. Add your equipment</h3>
 <p>Go to the <b>Equipment</b> tab and tap <b>+</b>. Fill in your telescope, camera sensor specs, mount, controller, and available filters. In assisted mode, tap <b>Fetch specs</b> (for the sensor or the telescope) to auto-fill specs by model name — best effort; fill in manually anything it can't find.</p>
+<p>Choose the <b>Sensor Type</b>: <b>Mono</b> (separate filters, type them as a comma-separated list) or <b>Color</b> (one-shot color camera, also called OSC). A color camera has no L/R/G/B filters, so you tick the filters you own from a fixed list: <b>UV/IR</b> (no filter), <b>LP</b> (light-pollution), <b>Dual Hα/OIII</b>, <b>Dual Hα/SII</b> and <b>Tri Hα/OIII/SII</b>. Dual and tri-band badges are drawn as a gradient of the colors of the lines they pass. Equipment saved before this option existed is treated as mono.</p>
 
 <h3>3. Add your location</h3>
 <p>Go to the <b>Locations</b> tab and tap <b>+ Add</b> to add your first observing site with coordinates, elevation, Bortle class, estimated clear nights per year, and minimum imaging altitude. Use <b>Use my location</b> to auto-fill GPS coordinates. No location is pre-configured — you need at least one before generating a target list.</p>
@@ -255,8 +256,10 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
 
 <figure><img src="help-img/target-detail.jpg" alt="Target detail screen" loading="lazy"><figcaption>The top of a target detail screen: weekly ratings and the Framing card.</figcaption></figure>
 
+<p>With a <b>color camera</b>, this card instead lists the filters of your equipment that suit the target: a dual or tri-band for an emission nebula, the UV/IR cut or light-pollution filter for a galaxy or a cluster. It also tells you which lines none of your filters passes. On a color sensor Hα and SII fall on the same red pixels, so they cannot be separated: a tri-band gives an HOO-style image, not true SHO. Switching equipment in the Framing card refreshes this card, the Altitude Profile badges and the AI Description note.</p>
+
 <h3>Moon sensitivity</h3>
-<p>Based on the target's default filters:</p>
+<p>Based on the target's default filters (with a color camera, on the filters of your equipment that suit the target):</p>
 <ul>
   <li><b>Insensitive</b> — narrowband only, shoot any moon phase</li>
   <li><b>Partial</b> — mixed filters, prefer darker skies for broadband channels</li>
@@ -282,7 +285,7 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
 <figure><img src="help-img/framing.jpg" alt="Framing with emission lines" loading="lazy"><figcaption>Framing: the blue rectangle is the sensor field of view, and the measurement below shows what Hα, OIII and SII signal lies inside it.</figcaption></figure>
 
 <h3>Emission Lines in Frame</h3>
-<p>Under the framing image, <b>Analyze framing</b> measures how much <b>Hα, OIII and SII</b> signal lies <i>inside your current frame</i> (position, angle and equipment), using the Northern Sky Narrowband Survey. It shows one bar per line, the intensity in Rayleighs, and a suggestion: <b>LRGB</b> when the emission is very faint, otherwise <b>HOO</b>, <b>SHO</b>, an Hα bicolor or a single narrowband filter, with the weak or negligible lines called out.</p>
+<p>Under the framing image, <b>Analyze framing</b> measures how much <b>Hα, OIII and SII</b> signal lies <i>inside your current frame</i> (position, angle and equipment), using the Northern Sky Narrowband Survey. It shows one bar per line, the intensity in Rayleighs, and a suggestion: <b>LRGB</b> when the emission is very faint, otherwise <b>HOO</b>, <b>SHO</b>, an Hα bicolor or a single narrowband filter, with the weak or negligible lines called out. With a color camera the suggestion is made from your filters (for example "Use Dual Hα/OIII" and an HOO-style result) instead of LRGB/SHO.</p>
 <ul>
   <li>The measurement runs <b>only when you tap the button</b> (about 0.7 MB of data), never automatically.</li>
   <li>If you move the frame, rotate it or change equipment, the result is dimmed with a warning until you analyze again, so it always matches what you would actually shoot.</li>
@@ -336,7 +339,7 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
 <figure><img src="help-img/object-info.jpg" alt="Wikipedia, Simbad and AI Description cards" loading="lazy"><figcaption>The information cards at the bottom of the detail screen.</figcaption></figure>
 
 <h3>AI Description</h3>
-<p>In <b>assisted mode</b> (with a Claude API key), the bottom of the detail screen has an <b>AI Description</b> card. Tap <b>✨ Ask Claude</b> to get a short description: the common name if there is one, what the object is, and practical imaging advice (filters, size compared with your field of view). Useful for catalog entries that have no Wikipedia article.</p>
+<p>In <b>assisted mode</b> (with a Claude API key), the bottom of the detail screen has an <b>AI Description</b> card. Tap <b>✨ Ask Claude</b> to get a short description: the common name if there is one, what the object is, and practical imaging advice (filters, size compared with your field of view). Useful for catalog entries that have no Wikipedia article. The imaging tips take your equipment into account (mono or color camera, the filters you own) and the card shows which equipment they were written for; if you later look at the target with different equipment, a note offers to regenerate them.</p>
 <ul>
   <li>The request includes the catalog data and the Simbad identifications, so Claude can recognize objects that appear under several catalogs.</li>
   <li>Claude is asked to say so when it is unsure rather than guess, but <b>AI can be wrong</b> — verify a common name before relying on it.</li>
@@ -484,6 +487,14 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
 <hr>
 <h2 id="changelog">Change Log</h2>
 <p>What changed in each version, newest first. The version you are running is shown in <b>Settings → About</b>; if it is older than the top entry below, close and reopen the app (installed apps sometimes need a second launch, or a refresh, to pick up an update).</p>
+
+<h3>2026-12-22</h3>
+<ul>
+  <li><b>New: color (one-shot color) cameras.</b> Equipment now has a <b>Sensor Type</b> (Mono or Color). A color camera picks its filters from a list: UV/IR, light-pollution, Dual Hα/OIII, Dual Hα/SII and Tri Hα/OIII/SII, shown as gradient badges.</li>
+  <li>The <b>Filters</b> card, the Moon badges under the Altitude Profile, the Emission Lines suggestion, the AI Description and Capture Advice now take the camera type and your filters into account. A dual or tri-band filter uses the strictest of the Moon thresholds of the lines it passes.</li>
+  <li>The AI Description remembers which equipment it was written for and warns you when it no longer matches.</li>
+  <li>Fixed: switching equipment in the Framing card now updates the Moon badges, and "+ Add to My Targets" saves the equipment you selected there.</li>
+</ul>
 
 <h3>2026-10-12</h3>
 <ul>
