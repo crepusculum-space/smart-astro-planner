@@ -493,7 +493,7 @@ function sortTargetsForList(targets) {
 function getMyTargets() { return LS.get('sap_mytargets',[]) }
 function saveMyTargets(arr) { LS.set('sap_mytargets', arr) }
 function getMode() { return LS.get('sap_mode','non-assisted') }
-const HELP_VERSION = '6.1';
+const HELP_VERSION = '6.2';
 const APP_VERSION = '2026-12-22';
 const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6';
 function getClaudeModel() { return LS.get('sap_claude_model', DEFAULT_CLAUDE_MODEL) }
@@ -1141,7 +1141,7 @@ function openTargetDetail(tid, mtId) {
   if (showWiki) html += `<div id="wiki-section" class="card"><div class="card-title">Wikipedia</div><div class="loading" id="wiki-loading"></div></div>`;
   html += `<div id="simbad-section" class="card"><div class="card-title">Simbad</div><div class="loading" id="simbad-loading"></div></div>`;
   const aiOn = getMode() === 'assisted' && !!LS.get('sap_claude_key');
-  if (aiOn) html += `<div id="ai-section" class="card"><div class="card-title" style="margin-bottom:6px">AI Description</div><div id="ai-body"></div></div>`;
+  if (aiOn) html += `<div id="ai-section" class="card"><div class="card-title" id="ai-title" style="margin-bottom:6px">AI Description</div><div id="ai-body"></div></div>`;
 
   const contentEl = document.getElementById('detail-content');
   contentEl.innerHTML = `<div class="detail-content-inner">${html}</div>`;
@@ -1909,7 +1909,7 @@ function setSkyEquipment(id) {
   updateSkyInfo();
   refreshFiltersCard();
   renderLinesBox();
-  if (document.getElementById('ai-body')) renderAiDescription(S.t);
+  refreshAiForFrame();
   loadSkyFrameImage();
 }
 
@@ -2191,9 +2191,10 @@ function openWhatsInFrame(ra, dec) {
   if (!S) return;
   const hits = findObjectsAtFrame(ra, dec);
   if (!hits.length) { toast('No catalog objects found at that spot'); return; }
-  S.wif = { ra, dec, list: hits, idx: 0 };
+  S.wif = { ra, dec, list: hits, idx: 0, picked: false };
   drawSkyOverlay();
   renderWifBox();
+  refreshAiForFrame();
   document.getElementById('wif-box')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -2213,7 +2214,7 @@ function renderWifBox() {
     </div>`;
   }).join('');
   box.innerHTML = `<div class="card-title" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px">What's in my Frame? (${list.length})<button class="btn-sm btn-secondary" onclick="closeWifBox()">✕ Close</button></div>
-    <p style="font-size:11px;color:var(--text-dim);margin-bottom:8px">Sorted by size, largest first. Tap an item to highlight it (amber ellipse) on the image above.</p>
+    <p style="font-size:11px;color:var(--text-dim);margin-bottom:8px">Sorted by size, largest first. Tap an item to highlight it (amber ellipse) on the image above; the AI Description below then describes that object.</p>
     ${rows}`;
 }
 
@@ -2221,8 +2222,10 @@ function selectWifItem(i) {
   const S = window._sky;
   if (!S?.wif) return;
   S.wif.idx = i;
+  S.wif.picked = true;
   drawSkyOverlay();
   renderWifBox();
+  refreshAiForFrame();
 }
 
 function closeWifBox() {
@@ -2230,6 +2233,7 @@ function closeWifBox() {
   if (S) S.wif = null;
   drawSkyOverlay();
   renderWifBox();
+  refreshAiForFrame();
 }
 
 function addWifToTargetList(i) {
@@ -2308,12 +2312,30 @@ function renderAiDescription(t) {
     body.innerHTML = `<p style="font-size:13px;color:var(--text-dim);margin-bottom:10px">Get a short description with the common name and imaging tips. Uses your Claude API key (a few cents at most).</p>
       <button class="btn-primary btn-sm" onclick="askClaudeAboutTarget()">✨ Ask Claude</button>`;
   }
+  // An object picked in What's in my Frame? is described instead of the main target: say so, and offer the way back.
+  const main = window._sky?.t, picked = !!(main && (t.catalog || t.name) !== (main.catalog || main.name));
+  const titleEl = document.getElementById('ai-title');
+  if (titleEl) titleEl.textContent = picked ? `AI Description — ${t.name}` : 'AI Description';
+  if (picked) body.insertAdjacentHTML('afterbegin', `<p style="font-size:12px;color:var(--text-dim);margin-bottom:8px">Object picked in What's in my Frame? · <a href="#" onclick="event.preventDefault();unpickWifItem()" style="color:var(--accent)">back to ${esc(main.name)}</a></p>`);
   window._aiTarget = t;
+}
+
+// The AI Description follows the object picked in What's in my Frame? (tapped in its list), else the main target.
+function refreshAiForFrame() {
+  const S = window._sky;
+  if (!S?.t || !document.getElementById('ai-body')) return;
+  const o = S.wif?.picked ? S.wif.list[S.wif.idx] : null;
+  renderAiDescription(o ? catalogToTarget(o, null) : S.t);
+}
+function unpickWifItem() {
+  const S = window._sky;
+  if (S?.wif) S.wif.picked = false;
+  refreshAiForFrame();
 }
 
 function buildTargetInfoPrompt(t) {
   const cat = SAP_CATALOG?.find(o => o.id === t.catalog);
-  const sim = window._simbad && window._simbad.catalog === (t.catalog || t.name) ? window._simbad : null;
+  const sim = [window._aiSimbad, window._simbad].find(x => x && x.catalog === (t.catalog || t.name)) || null;
   const eq = window._detailEq || getListEquipment();
   const fov = eq ? calcFOV(eq) : null;
   const linesKey = window._detailMtId ? ('mt:' + window._detailMtId) : (t.catalog || t.name);
@@ -2350,6 +2372,11 @@ async function askClaudeAboutTarget() {
   if (!t || !body) return;
   body.innerHTML = '<div class="loading"></div>';
   try {
+    const main = window._sky?.t;
+    if (main && (t.catalog || t.name) !== (main.catalog || main.name) && window._aiSimbad?.catalog !== (t.catalog || t.name)) {
+      // Picked object: the Simbad card only holds the main target's data, so look this one up quietly (best effort).
+      window._aiSimbad = await simbadLookup(t.catalog || t.name).then(d => ({ catalog: t.catalog || t.name, ...d })).catch(() => null);
+    }
     const text = (await callClaudeAPI(buildTargetInfoPrompt(t), 1024)).trim();
     const all = getAiDescriptions();
     const eqNow = window._detailEq || getListEquipment();
@@ -2476,12 +2503,12 @@ function saveCaptureAdvice(mtId, text) {
   if (window._adviceTarget?.id === mtId) { window._adviceTarget = mt; renderCaptureAdvice(mt); }
 }
 
-async function fetchSimbad(t) {
-  const section = document.getElementById('simbad-section');
-  const name = t.catalog || t.name;
+// Queries SIMBAD for one catalog ID and returns { ids, names, facts } (throws if the service fails).
+// Used by the Simbad card (fetchSimbad) and, quietly, by the AI Description of an object picked in What's in my Frame?.
+async function simbadLookup(name) {
   const esc = name.replace(/'/g,"''");
   const tap = q => fetch(`https://simbad.cds.unistra.fr/simbad/sim-tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=json&QUERY=${encodeURIComponent(q)}`).then(r => { if (!r.ok) throw new Error(); return r.json(); });
-  try {
+  {
     const idsRes = await tap(`SELECT ids FROM ident JOIN ids USING(oidref) WHERE id='${esc}'`);
     const infoRes = await tap(`SELECT basic.otype_txt, basic.morph_type, allfluxes.V, basic.rvz_radvel, mesDistance.dist, mesDistance.unit FROM ident JOIN basic ON ident.oidref=basic.oid LEFT JOIN allfluxes ON allfluxes.oidref=basic.oid LEFT JOIN mesDistance ON mesDistance.oidref=basic.oid WHERE ident.id='${esc}'`).catch(() => null);
     const prefixes = ['NGC','IC','M ','Sh2','Ced','vdB','LBN','LDN','Simeis','CTB','Abell','B '];
@@ -2505,6 +2532,15 @@ async function fetchSimbad(t) {
       }
       if (rv != null) facts.push(`Radial velocity: ${Math.round(+rv)} km/s`);
     }
+    return { ids, names, facts };
+  }
+}
+
+async function fetchSimbad(t) {
+  const section = document.getElementById('simbad-section');
+  const name = t.catalog || t.name;
+  try {
+    const { ids, names, facts } = await simbadLookup(name);
     window._simbad = { catalog: name, ids, names, facts };
     section.innerHTML = `<div class="card-title">Simbad</div>
       ${facts.length ? `<p style="font-size:13px;margin-bottom:8px">${facts.join(' · ')}</p>` : ''}

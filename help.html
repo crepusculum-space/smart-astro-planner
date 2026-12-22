@@ -280,7 +280,7 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
   <li><b>Camera angle</b> — slider that rotates the field-of-view rectangle to test different camera orientations.</li>
   <li><b>Equipment</b> — if you have several configurations, a selector changes the size of the rectangle to preview the same target with another telescope/camera. It does not change your target list.</li>
   <li><b>Moving the framing</b> — drag the image to shift the framing. The rectangle stays at the center; when you release, a new image centered on the new position is loaded. The coordinates of the center are shown below the image, with a <b>Reset to target</b> button to come back.</li>
-  <li><b>What's in my Frame?</b> — double-click (mouse) or long-press (touch) anywhere on the image to search the local catalog for other deep-sky objects at that spot. Matches are drawn as amber ellipses on the image and listed below, largest first; tap one to highlight it, or <b>+ Add</b> it to your current target list (using the same site and period as your search). Available when viewing a search result, not from a My Targets entry.</li>
+  <li><b>What's in my Frame?</b> — double-click (mouse) or long-press (touch) anywhere on the image to search the local catalog for other deep-sky objects at that spot. Matches are drawn as amber ellipses on the image and listed below, largest first; tap one to highlight it — the <b>AI Description</b> card then describes that object instead of the main target (use "back to…" or close the list to return) — or <b>+ Add</b> it to your current target list (using the same site and period as your search). Available when viewing a search result, not from a My Targets entry.</li>
 </ul>
 
 <figure><img src="help-img/framing.jpg" alt="Framing with emission lines" loading="lazy"><figcaption>Framing: the blue rectangle is the sensor field of view, and the measurement below shows what Hα, OIII and SII signal lies inside it.</figcaption></figure>
@@ -495,6 +495,7 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
   <li>The <b>Filters</b> card, the Moon badges under the Altitude Profile, the Emission Lines suggestion, the AI Description and Capture Advice now take the camera type and your filters into account. A dual or tri-band filter uses the strictest of the Moon thresholds of the lines it passes.</li>
   <li>The AI Description remembers which equipment it was written for and warns you when it no longer matches.</li>
   <li><b>Fetch specs</b> for telescopes is more reliable on niche models (guide scopes, small brands): it identifies the product first, gives a best estimate with a confidence level instead of leaving the fields empty, and now shows what it found — or the real reason it failed. Tip: include the brand in your query ("ToupTek GS-150", not "GS-150").</li>
+  <li>Fixed: the <b>AI Description</b> now follows the object you tap in <b>What's in my Frame?</b> instead of always describing the target from the list.</li>
   <li>Fixed: switching equipment in the Framing card now updates the Moon badges, and "+ Add to My Targets" saves the equipment you selected there.</li>
 </ul>
 
