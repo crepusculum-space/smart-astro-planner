@@ -390,7 +390,7 @@ let sortedMtIds = [];
 
 // ─── Utilities ──────────────────────────────────────────────
 function uuid() { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36)+Math.random().toString(36).slice(2) }
-function toast(msg) { const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500) }
+function toast(msg, ms) { const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),ms||2500) }
 
 const FILTER_COLORS = {'Hα':'#e74c3c','Ha':'#e74c3c',OIII:'#1abc9c',SII:'#e67e22',L:'#cccccc',Lum:'#cccccc',R:'#e74c3c',G:'#2ecc71',B:'#4a9eff',OSC:'#9b59b6','UV/IR':'#95a5a6','LP':'#c9a227'};
 
@@ -493,7 +493,7 @@ function sortTargetsForList(targets) {
 function getMyTargets() { return LS.get('sap_mytargets',[]) }
 function saveMyTargets(arr) { LS.set('sap_mytargets', arr) }
 function getMode() { return LS.get('sap_mode','non-assisted') }
-const HELP_VERSION = '5.9';
+const HELP_VERSION = '6.1';
 const APP_VERSION = '2026-12-22';
 const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6';
 function getClaudeModel() { return LS.get('sap_claude_model', DEFAULT_CLAUDE_MODEL) }
@@ -3513,15 +3513,21 @@ async function fetchSensorSpecs() {
   toast('Fetching sensor specs...');
   try {
     let text = (await callClaudeAPI(`Return ONLY a JSON object, no explanation, no markdown:\n{"width_mm": number, "height_mm": number, "pixel_size_um": number, "resolution_x": number, "resolution_y": number, "notes": "string"}\nSpecs for: ${query}. Use null for uncertain values.`, 512)).trim();
-    if (text.startsWith('```')) text = text.replace(/```json?\n?/g,'').replace(/```$/,'').trim();
-    const specs = JSON.parse(text);
+    const specs = parseSpecsJson(text);
     if (specs.width_mm) document.getElementById('eq-sw').value = specs.width_mm;
     if (specs.height_mm) document.getElementById('eq-sh').value = specs.height_mm;
     if (specs.pixel_size_um) document.getElementById('eq-px').value = specs.pixel_size_um;
     if (specs.resolution_x) document.getElementById('eq-rx').value = specs.resolution_x;
     if (specs.resolution_y) document.getElementById('eq-ry').value = specs.resolution_y;
     toast('Specs filled — verify before saving');
-  } catch(e) { toast('Failed to fetch specs') }
+  } catch(e) { toast(`Fetch specs failed: ${String(e.message || e).slice(0, 140)}`, 5000) }
+}
+
+// Pull the first JSON object out of a model reply (it may add prose or code fences around it).
+function parseSpecsJson(text) {
+  const m = String(text).match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('the reply contained no JSON');
+  return JSON.parse(m[0]);
 }
 
 async function fetchTelescopeSpecs() {
@@ -3531,13 +3537,27 @@ async function fetchTelescopeSpecs() {
   if (!key) { toast('API key required'); return; }
   toast('Fetching telescope specs...');
   try {
-    let text = (await callClaudeAPI(`Return ONLY a JSON object, no explanation, no markdown:\n{"focal_length": number, "aperture": number, "notes": "string"}\nFocal length and aperture in mm for this telescope/lens: ${query}. Use null for uncertain values.`, 512)).trim();
-    if (text.startsWith('```')) text = text.replace(/```json?\n?/g,'').replace(/```$/,'').trim();
-    const specs = JSON.parse(text);
-    if (specs.focal_length) document.getElementById('eq-fl').value = specs.focal_length;
-    if (specs.aperture) document.getElementById('eq-ap').value = specs.aperture;
-    toast('Specs filled — verify before saving');
-  } catch(e) { toast('Failed to fetch specs') }
+    // Why this wording: a model name's digits are often neither the aperture nor the focal length (ToupTek's GS-150 is a
+    // 30 mm guide scope, 150 mm focal length), and asking for null when "uncertain" made niche products come back empty.
+    // So: identify the product first, give a best estimate with a confidence level, and cross-check with the focal ratio.
+    const prompt = `You are filling in an astrophotography equipment form. Identify this telescope, guide scope or camera lens and give its optical specs: "${query}"
+
+The query is usually a brand and model (ToupTek, Askar, William Optics, Sky-Watcher, Celestron, Explore Scientific, Samyang...). The digits in a model name do NOT necessarily mean the aperture or the focal length (they may be either one, or just a series code), so rely on what you know about that product, not on the number in its name. Guide scopes and camera lenses count too.
+
+Return ONLY a JSON object, no markdown, no explanation, with the keys in this order:
+{"identified_as": "brand, model and optical design in a few words, or null if you do not recognise it", "aperture": number in mm, "focal_length": native focal length in mm (without reducer or flattener), "focal_ratio": number, "confidence": "high" or "medium" or "low"}
+
+Check that focal_length is close to aperture x focal_ratio. If you recognise the product family but are not sure of the exact variant, give your best estimate with confidence "low" rather than null. Use null for aperture and focal_length only if you cannot identify the product at all.`;
+    const specs = parseSpecsJson((await callClaudeAPI(prompt, 1024)).trim());
+    const fl = parseFloat(specs.focal_length), ap = parseFloat(specs.aperture);
+    if (!(fl > 0) && !(ap > 0)) { toast(`Could not identify "${query}" — enter the specs manually.`, 5000); return; }
+    if (fl > 0) document.getElementById('eq-fl').value = fl;
+    if (ap > 0) document.getElementById('eq-ap').value = ap;
+    const ratio = parseFloat(specs.focal_ratio);
+    const inconsistent = fl > 0 && ap > 0 && ratio > 0 && Math.abs(fl / ap - ratio) / ratio > 0.15;
+    const what = specs.identified_as ? `${specs.identified_as}: ` : '';
+    toast(`${what}${ap > 0 ? ap + ' mm' : '? mm'} aperture, ${fl > 0 ? fl + ' mm' : '? mm'} focal length (confidence: ${specs.confidence || 'unknown'})${inconsistent ? ' — numbers look inconsistent' : ''}. Verify before saving.`, 6000);
+  } catch(e) { toast(`Fetch specs failed: ${String(e.message || e).slice(0, 140)}`, 5000) }
 }
 
 // Show the filter entry that matches the sensor type (free text for mono, a fixed list for color).

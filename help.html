@@ -157,6 +157,7 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
 
 <h3>2. Add your equipment</h3>
 <p>Go to the <b>Equipment</b> tab and tap <b>+</b>. Fill in your telescope, camera sensor specs, mount, controller, and available filters. In assisted mode, tap <b>Fetch specs</b> (for the sensor or the telescope) to auto-fill specs by model name — best effort; fill in manually anything it can't find.</p>
+<p><b>Tip for Fetch specs:</b> be as precise as you can — always include the <b>brand</b> and the full model name. A bare model number can match a different product: for example "GS-150" alone finds a completely different telescope, while "ToupTek GS-150" finds the right one (a 30 mm f/5 guide scope with a 150 mm focal length). If the result is wrong, or the app says it could not identify the model, retype the query with the brand, the exact model and the type of instrument (for example "ToupTek GS-150 guide scope"), then tap <b>Fetch specs</b> again. The message shown afterwards names the product that was identified and how confident the AI is, so you can spot a wrong match. It is best effort: always check the focal length and aperture against the manufacturer's page, or fill them in by hand.</p>
 <p>Choose the <b>Sensor Type</b>: <b>Mono</b> (separate filters, type them as a comma-separated list) or <b>Color</b> (one-shot color camera, also called OSC). A color camera has no L/R/G/B filters, so you tick the filters you own from a fixed list: <b>UV/IR</b> (no filter), <b>LP</b> (light-pollution), <b>Dual Hα/OIII</b>, <b>Dual Hα/SII</b> and <b>Tri Hα/OIII/SII</b>. Dual and tri-band badges are drawn as a gradient of the colors of the lines they pass. Equipment saved before this option existed is treated as mono.</p>
 
 <h3>3. Add your location</h3>
@@ -493,6 +494,7 @@ figure{margin:14px 0 18px}figure img{display:block;width:100%;height:auto;border
   <li><b>New: color (one-shot color) cameras.</b> Equipment now has a <b>Sensor Type</b> (Mono or Color). A color camera picks its filters from a list: UV/IR, light-pollution, Dual Hα/OIII, Dual Hα/SII and Tri Hα/OIII/SII, shown as gradient badges.</li>
   <li>The <b>Filters</b> card, the Moon badges under the Altitude Profile, the Emission Lines suggestion, the AI Description and Capture Advice now take the camera type and your filters into account. A dual or tri-band filter uses the strictest of the Moon thresholds of the lines it passes.</li>
   <li>The AI Description remembers which equipment it was written for and warns you when it no longer matches.</li>
+  <li><b>Fetch specs</b> for telescopes is more reliable on niche models (guide scopes, small brands): it identifies the product first, gives a best estimate with a confidence level instead of leaving the fields empty, and now shows what it found — or the real reason it failed. Tip: include the brand in your query ("ToupTek GS-150", not "GS-150").</li>
   <li>Fixed: switching equipment in the Framing card now updates the Moon badges, and "+ Add to My Targets" saves the equipment you selected there.</li>
 </ul>
 
